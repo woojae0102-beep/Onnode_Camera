@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "onnode.dual_platform.measurement_contract.v1",
+  "title": "OnNode Dual Platform Depth Measurement Contract",
+  "description": "Common result schema for Android ARCore Depth and iOS ARKit Scene Depth. Depth acquisition success does NOT imply L/W/H accuracy.",
+  "type": "object",
+  "required": [
+    "test_id",
+    "platform",
+    "device_model",
+    "os_version",
+    "depth_provider",
+    "depth_supported",
+    "depth_available",
+    "timestamp",
+    "tracking_state",
+    "frame_acquisition_success_count",
+    "frame_acquisition_failure_count",
+    "error_code",
+    "test_condition"
+  ],
+  "properties": {
+    "test_id": { "type": "string", "description": "Unique test run identifier" },
+    "platform": { "type": "string", "enum": ["ANDROID", "IOS"] },
+    "manufacturer": { "type": ["string", "null"] },
+    "device_model": { "type": "string" },
+    "os_version": { "type": "string" },
+    "sdk_version": { "type": ["string", "null"] },
+    "depth_provider": {
+      "type": "string",
+      "enum": [
+        "ARCORE_DEPTH",
+        "ARKIT_SCENE_DEPTH",
+        "ARKIT_SMOOTHED_SCENE_DEPTH",
+        "NONE"
+      ]
+    },
+    "depth_mode": { "type": ["string", "null"] },
+    "depth_supported": { "type": "boolean" },
+    "depth_available": { "type": "boolean" },
+    "depth_width": { "type": ["integer", "null"], "minimum": 0 },
+    "depth_height": { "type": ["integer", "null"], "minimum": 0 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "tracking_state": {
+      "type": "string",
+      "enum": [
+        "TRACKING",
+        "TRACKING_NORMAL",
+        "TRACKING_LIMITED",
+        "TRACKING_LOST",
+        "PAUSED",
+        "STOPPED",
+        "UNKNOWN",
+        "SESSION_ERROR"
+      ]
+    },
+    "camera_pose": {
+      "type": ["object", "null"],
+      "properties": {
+        "tx": { "type": "number" },
+        "ty": { "type": "number" },
+        "tz": { "type": "number" },
+        "qx": { "type": "number" },
+        "qy": { "type": "number" },
+        "qz": { "type": "number" },
+        "qw": { "type": "number" },
+        "matrix_4x4": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 16,
+          "maxItems": 16
+        }
+      }
+    },
+    "camera_intrinsics": {
+      "type": ["object", "null"],
+      "properties": {
+        "fx": { "type": "number" },
+        "fy": { "type": "number" },
+        "cx": { "type": "number" },
+        "cy": { "type": "number" },
+        "image_width": { "type": "integer" },
+        "image_height": { "type": "integer" }
+      }
+    },
+    "valid_pixel_ratio": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "confidence_metadata": {
+      "type": ["object", "null"],
+      "description": "Platform-native confidence. Do NOT normalize Android and iOS onto one accuracy score.",
+      "properties": {
+        "platform_native": { "type": "object" },
+        "notes": { "type": "string" }
+      }
+    },
+    "frame_acquisition_success_count": { "type": "integer", "minimum": 0 },
+    "frame_acquisition_failure_count": { "type": "integer", "minimum": 0 },
+    "processing_time_ms": { "type": ["number", "null"] },
+    "error_code": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "ARCORE_UNSUPPORTED",
+        "ARCORE_INSTALL_REQUIRED",
+        "DEPTH_UNSUPPORTED",
+        "DEPTH_DATA_UNAVAILABLE",
+        "ARKIT_UNSUPPORTED",
+        "LIDAR_UNSUPPORTED",
+        "SCENE_DEPTH_UNSUPPORTED",
+        "TRACKING_LOST",
+        "SESSION_ERROR",
+        "PERMISSION_DENIED",
+        "UNKNOWN"
+      ]
+    },
+    "test_condition": {
+      "type": "object",
+      "required": ["scenario"],
+      "properties": {
+        "scenario": {
+          "type": "string",
+          "enum": ["TEST_A_STATIC", "TEST_B_HANDHELD", "TEST_C_DISTANCE", "TEST_D_SURFACE", "TEST_E_STABILITY", "CAPABILITY_PROBE", "OTHER"]
+        },
+        "distance_m": { "type": ["number", "null"] },
+        "surface": { "type": ["string", "null"] },
+        "lighting": { "type": ["string", "null"] },
+        "marker_attached": { "type": "boolean", "const": false },
+        "notes": { "type": ["string", "null"] }
+      }
+    },
+    "platform_capability_flags": {
+      "type": ["object", "null"],
+      "description": "Raw capability enum states before any depth acquisition attempt"
+    },
+    "lwh_computed": {
+      "type": "boolean",
+      "description": "true only when the PoC algorithm produced a dimension estimate. NOT OnNode Package-final and NOT a physical accuracy guarantee."
+    },
+    "algorithm_version": { "type": ["string", "null"] },
+    "measurement_status": { "type": ["string", "null"] },
+    "box_detected": { "type": ["boolean", "null"] },
+    "frame_count": { "type": ["integer", "null"], "minimum": 0 },
+    "valid_frame_count": { "type": ["integer", "null"], "minimum": 0 },
+    "point_cloud_count": { "type": ["integer", "null"], "minimum": 0 },
+    "plane_count": { "type": ["integer", "null"], "minimum": 0 },
+    "box_orientation": { "type": ["string", "null"] },
+    "width_mm": { "type": ["number", "null"] },
+    "length_mm": { "type": ["number", "null"] },
+    "height_mm": { "type": ["number", "null"] },
+    "cbm": { "type": ["number", "null"] },
+    "confidence_score": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Internal algorithm quality score — NOT physical mm accuracy."
+    },
+    "depth_valid_ratio": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "plane_detection_results": { "type": ["array", "null"], "items": { "type": "object" } },
+    "multi_frame_alignment_status": { "type": ["string", "null"] },
+    "dimension_variance": { "type": ["number", "null"] },
+    "arcore_available": { "type": ["boolean", "null"] },
+    "assumed_cuboid": { "type": ["boolean", "null"] }
+  },
+  "additionalProperties": false
+}

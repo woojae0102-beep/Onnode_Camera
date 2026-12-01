@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="poc_bg">#101418</color>
+    <color name="poc_panel">#1A222A</color>
+    <color name="poc_text">#E8EEF4</color>
+    <color name="poc_accent">#3DDC84</color>
+    <color name="poc_warn">#FFB020</color>
+    <color name="poc_error">#FF5C5C</color>
+</resources>

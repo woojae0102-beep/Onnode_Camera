@@ -1,0 +1,62 @@
+{
+  "run_id": "phase2-host-survey-2026-11-25",
+  "started_at": "2026-11-25T04:30:00.000Z",
+  "finished_at": "2026-11-25T05:00:00.000Z",
+  "host_environment": {
+    "os": "Windows 10.0.19045",
+    "android_studio": "NOT_INSTALLED",
+    "jdk": "NOT_FOUND",
+    "android_sdk": "NOT_FOUND",
+    "adb": "NOT_FOUND",
+    "xcode": "NOT_AVAILABLE_ON_WINDOWS",
+    "swift": "NOT_AVAILABLE_ON_WINDOWS",
+    "macos_available": false
+  },
+  "gates": {
+    "gate_a": {
+      "status": "PARTIAL",
+      "notes": "Windows host surveyed. Android toolchain missing. macOS/Xcode unavailable."
+    },
+    "gate_b": {
+      "status": "NOT_TESTED",
+      "notes": "Android source implemented; no Studio/SDK/device to build or run ARCore Depth."
+    },
+    "gate_c": {
+      "status": "NOT_TESTED",
+      "notes": "iOS source + xcodeproj implemented; cannot build or run on Windows. No iPhone verification."
+    },
+    "gate_d": {
+      "status": "NOT_TESTED",
+      "notes": "Markerless box scenarios defined in TEST_PROTOCOL.md; not executed on devices."
+    },
+    "gate_e": {
+      "status": "PARTIAL",
+      "notes": "Shared measurement_contract.json and comparison scaffold ready; no dual-platform device results yet."
+    }
+  },
+  "android": {
+    "device_connected": false,
+    "results": [],
+    "summary_status": "NOT_TESTED"
+  },
+  "ios": {
+    "device_connected": false,
+    "results": [],
+    "summary_status": "NOT_TESTED"
+  },
+  "comparison": {
+    "notes": "No on-device Depth metrics to compare. Source and contract parity only.",
+    "differences": [
+      "Android Depth unit: millimeters (DEPTH16)",
+      "iOS Depth unit: meters (Float32 CVPixelBuffer)",
+      "Confidence must remain platform_native — not cross-normalized"
+    ]
+  },
+  "onnode_impact": {
+    "code_changed": false,
+    "db_changed": false,
+    "api_changed": false,
+    "ui_changed": false,
+    "git_changed_by_this_poc": false
+  }
+}

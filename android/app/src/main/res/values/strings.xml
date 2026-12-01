@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OnNode Depth PoC</string>
+    <string name="permission_camera_rationale">ARCore Depth 획득을 위해 카메라 권한이 필요합니다.</string>
+    <string name="status_idle">대기</string>
+    <string name="save_result">결과 저장</string>
+    <string name="depth_legend_near">Near</string>
+    <string name="depth_legend_far">Far</string>
+    <string name="phase2_disclaimer">PHASE 2: Depth 획득 검증만 수행. L/W/H(가로·세로·높이)는 계산하지 않습니다.</string>
+    <string name="label_arcore_wait">ARCore 지원: 확인 중…</string>
+    <string name="label_tracking_wait">Tracking 상태: 대기</string>
+    <string name="label_depth_wait">Depth 데이터: 대기 (아직 성공 아님)</string>
+    <string name="label_stats_wait">획득 횟수: 성공 0 / 실패 0</string>
+    <string name="overlay_waiting">Depth Heatmap: 대기</string>
+    <string name="overlay_available">Depth Heatmap: 표시 중 (실제 획득)</string>
+    <string name="overlay_unavailable">Depth Heatmap: 없음 — 성공 아님</string>
+    <string name="overlay_legend">가까움=파랑  멈=빨강  무효=어두운색</string>
+    <string name="toast_saved_ok_depth">저장 완료 (Depth 획득됨): %1$s</string>
+    <string name="toast_saved_no_depth">저장 완료 (Depth 미획득 — 성공 아님): %1$s</string>
+</resources>

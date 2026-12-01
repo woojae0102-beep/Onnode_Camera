@@ -1,0 +1,4 @@
+## Copy to local.properties and set your SDK path (do not commit secrets).
+## Example:
+# sdk.dir=C\:\\Users\\YOU\\AppData\\Local\\Android\\Sdk
+sdk.dir=REPLACE_WITH_ANDROID_SDK_PATH

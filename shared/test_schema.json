@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "onnode.dual_platform.test_schema.v1",
+  "title": "OnNode Dual Platform Test Run Schema",
+  "type": "object",
+  "required": ["run_id", "started_at", "gates", "android", "ios", "comparison"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "started_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": ["string", "null"], "format": "date-time" },
+    "host_environment": {
+      "type": "object",
+      "properties": {
+        "os": { "type": "string" },
+        "android_studio": { "type": "string" },
+        "jdk": { "type": "string" },
+        "android_sdk": { "type": "string" },
+        "adb": { "type": "string" },
+        "xcode": { "type": "string" },
+        "swift": { "type": "string" },
+        "macos_available": { "type": "boolean" }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "required": ["gate_a", "gate_b", "gate_c", "gate_d", "gate_e"],
+      "properties": {
+        "gate_a": { "$ref": "#/$defs/gateStatus" },
+        "gate_b": { "$ref": "#/$defs/gateStatus" },
+        "gate_c": { "$ref": "#/$defs/gateStatus" },
+        "gate_d": { "$ref": "#/$defs/gateStatus" },
+        "gate_e": { "$ref": "#/$defs/gateStatus" }
+      }
+    },
+    "android": {
+      "type": "object",
+      "properties": {
+        "device_connected": { "type": "boolean" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "measurement_contract.json" }
+        },
+        "summary_status": { "$ref": "#/$defs/resultStatus" }
+      }
+    },
+    "ios": {
+      "type": "object",
+      "properties": {
+        "device_connected": { "type": "boolean" },
+        "results": {
+          "type": "array",
+          "items": { "$ref": "measurement_contract.json" }
+        },
+        "summary_status": { "$ref": "#/$defs/resultStatus" }
+      }
+    },
+    "comparison": {
+      "type": "object",
+      "properties": {
+        "notes": { "type": "string" },
+        "differences": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "onnode_impact": {
+      "type": "object",
+      "properties": {
+        "code_changed": { "type": "boolean", "const": false },
+        "db_changed": { "type": "boolean", "const": false },
+        "api_changed": { "type": "boolean", "const": false },
+        "ui_changed": { "type": "boolean", "const": false },
+        "git_changed_by_this_poc": { "type": "boolean", "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "resultStatus": {
+      "type": "string",
+      "enum": ["PASS", "PARTIAL", "FAIL", "NOT_TESTED"]
+    },
+    "gateStatus": {
+      "type": "object",
+      "required": ["status", "notes"],
+      "properties": {
+        "status": { "$ref": "#/$defs/resultStatus" },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}
