@@ -117,7 +117,9 @@ class MainActivity : AppCompatActivity() {
         val sm = sessionManager ?: return
         val s = result.stats
 
-        if (s.depthAvailable && result.depthMmGrid != null && s.width > 0 && s.height > 0) {
+        if (s.trackingState != "TRACKING") {
+            measurementEngine.onTrackingInvalid(s.trackingState)
+        } else if (s.depthAvailable && result.depthMmGrid != null && s.width > 0 && s.height > 0) {
             measurementEngine.ingest(
                 frame = frame,
                 depthWidth = s.width,
@@ -125,7 +127,7 @@ class MainActivity : AppCompatActivity() {
                 depthMmRowMajor = result.depthMmGrid,
                 trackingState = s.trackingState,
                 frameTimestampNs = s.frameTimestampNs,
-                depthTimestampNs = s.timestampNs
+                depthTimestampNs = s.depthTimestampNs
             )
         }
 
@@ -164,6 +166,20 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 null
             }
+            // Persist final dims only for current valid READY session (no stale session reuse)
+            val persistable = outcome != null && measurementEngine.canPersistFinalDimensions(outcome)
+            val gated = if (outcome != null && !persistable &&
+                outcome.status == MeasurementStatus.MEASUREMENT_READY
+            ) {
+                outcome.copy(
+                    status = MeasurementStatus.SESSION_INVALID,
+                    dimensions = null,
+                    failureReason = "Save rejected: session mismatch or invalid",
+                    errorCode = "UNKNOWN"
+                )
+            } else {
+                outcome
+            }
             val depthOk = lastStats?.depthAvailable == true
             val result = writer.build(
                 stats = lastStats,
@@ -173,19 +189,19 @@ class MainActivity : AppCompatActivity() {
                 depthModeEnabled = sm.isDepthEnabled(),
                 scenario = "CAPABILITY_PROBE",
                 notes = "PHASE6 markerless estimate. Not Package-final. marker_attached=false.",
-                measurement = outcome
+                measurement = gated
             )
             val file = writer.writeToAppFiles(result)
             runOnUiThread {
                 btnSave.isEnabled = true
-                val dims = outcome?.dimensions
+                val dims = gated?.dimensions
                 val msg = when {
-                    outcome?.status == MeasurementStatus.MEASUREMENT_READY && dims != null ->
+                    gated?.status == MeasurementStatus.MEASUREMENT_READY && dims != null ->
                         "측정 추정 저장 (품질점수≠정확도): " +
                             "W=${"%.0f".format(dims.widthMm)} L=${"%.0f".format(dims.lengthMm)} " +
                             "H=${"%.0f".format(dims.heightMm)} mm CBM=${"%.4f".format(dims.cbm)}\n${file.name}"
-                    outcome != null ->
-                        "저장됨 — 측정상태 ${outcome.status.name} (치수 미확정/주의)\n${file.absolutePath}"
+                    gated != null ->
+                        "저장됨 — 측정상태 ${gated.status.name} (치수 미확정/주의)\n${file.absolutePath}"
                     depthOk ->
                         getString(R.string.toast_saved_ok_depth, file.absolutePath)
                     else ->
@@ -193,7 +209,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 txtStats.text =
-                    "측정결과: ${outcome?.status?.name ?: "N/A"} conf=${"%.2f".format(outcome?.confidence?.score ?: 0f)}"
+                    "측정결과: ${gated?.status?.name ?: "N/A"} conf=${"%.2f".format(gated?.confidence?.score ?: 0f)}"
             }
         }
     }

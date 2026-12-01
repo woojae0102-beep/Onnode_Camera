@@ -8,6 +8,7 @@ data class ConfidenceBreakdown(
 
 /**
  * Internal measurement *quality* score — NOT physical accuracy / error rate.
+ * [wCoverage] maps to surface-coverage score (not height).
  */
 object MeasurementConfidenceEvaluator {
 
@@ -19,7 +20,8 @@ object MeasurementConfidenceEvaluator {
         orthoScore: Float,
         frameCount: Int,
         dimensionCv: Float,
-        heightResolved: Boolean
+        heightResolved: Boolean,
+        surfaceCoverageScore: Float = orthoScore
     ): ConfidenceBreakdown {
         val cfg = MeasurementConfig
         val cDepth = validDepthRatio.coerceIn(0f, 1f)
@@ -29,8 +31,10 @@ object MeasurementConfidenceEvaluator {
         val cOrtho = orthoScore.coerceIn(0f, 1f)
         val cFrames = (frameCount / cfg.minFramesForMeasurement.toFloat()).coerceIn(0f, 1f)
         val cStable = (1f - (dimensionCv / cfg.maxDimensionCv).coerceIn(0f, 1f))
+        val cCoverage = surfaceCoverageScore.coerceIn(0f, 1f)
         val cHeight = if (heightResolved) 1f else 0.4f
 
+        // Height is diagnostic only here — hard-gated before READY. Do not remap wCoverage→height.
         val weighted = listOf(
             cfg.wValidDepthRatio to cDepth,
             cfg.wPointCount to cPts,
@@ -39,7 +43,7 @@ object MeasurementConfidenceEvaluator {
             cfg.wOrtho to cOrtho,
             cfg.wMultiFrame to cFrames,
             cfg.wStability to cStable,
-            cfg.wCoverage to cHeight
+            cfg.wCoverage to cCoverage
         )
         val wSum = weighted.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(1e-6f)
         val score = weighted.sumOf { (w, v) -> (w * v).toDouble() }.toFloat() / wSum
@@ -54,9 +58,10 @@ object MeasurementConfidenceEvaluator {
                 "orthogonality" to cOrtho,
                 "multi_frame" to cFrames,
                 "stability" to cStable,
+                "surface_coverage" to cCoverage,
                 "height_axis" to cHeight
             ),
-            notes = "Algorithm quality score only — not mm accuracy or success rate guarantee."
+            notes = "Algorithm quality score only — not mm accuracy. wCoverage=surface coverage."
         )
     }
 }

@@ -174,13 +174,15 @@ class ArCoreSessionManager(
                         pixelFormat = "N/A",
                         rowStride = 0,
                         pixelStride = 0,
-                        timestampNs = frame.timestamp,
+                        timestampNs = 0L,
                         trackingState = cam.trackingState.name,
                         validPixelRatio = 0f,
                         processingTimeMs = 0.0,
                         cameraPose = null,
                         depthAvailable = false,
-                        errorCode = "DEPTH_UNSUPPORTED"
+                        errorCode = "DEPTH_UNSUPPORTED",
+                        frameTimestampNs = frame.timestamp,
+                        depthTimestampNs = 0L
                     ),
                     vizArgb = null,
                     depthMmSample = null,

@@ -17,7 +17,10 @@ data class DepthFrameStats(
     val pixelFormat: String,
     val rowStride: Int,
     val pixelStride: Int,
-    /** Depth image timestamp (ns), or frame ts fallback. */
+    /**
+     * Depth image timestamp (ns). May be 0 when unavailable — do **not** silently
+     * substitute Frame.timestamp for integrity checks.
+     */
     val timestampNs: Long,
     val trackingState: String,
     val validPixelRatio: Float,
@@ -27,6 +30,8 @@ data class DepthFrameStats(
     val errorCode: String,
     val rawDepthTried: Boolean = false,
     val confidenceTried: Boolean = false,
-    /** ARCore Frame.timestamp (ns) for pose/depth skew checks. */
-    val frameTimestampNs: Long = timestampNs
+    /** ARCore Frame.timestamp (ns). */
+    val frameTimestampNs: Long = 0L,
+    /** Raw depth Image.timestamp (ns); 0 if missing. Alias of [timestampNs] when depth acquired. */
+    val depthTimestampNs: Long = timestampNs
 )

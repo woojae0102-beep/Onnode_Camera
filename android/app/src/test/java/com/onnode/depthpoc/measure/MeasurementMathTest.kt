@@ -107,13 +107,14 @@ class MeasurementMathTest {
     }
 
     @Test
-    fun tracking_lost_style_status_not_inventing_dims() {
+    fun empty_session_not_inventing_dims() {
         val engine = MeasurementEngine()
         val out = engine.measure()
         assertNull(out.dimensions)
         assertFalse(out.boxDetected)
         assertTrue(
-            out.status == MeasurementStatus.INSUFFICIENT_VIEW_COVERAGE ||
+            out.status == MeasurementStatus.SESSION_INVALID ||
+                out.status == MeasurementStatus.INSUFFICIENT_VIEW_COVERAGE ||
                 out.status == MeasurementStatus.INSUFFICIENT_BOX_POINTS
         )
     }

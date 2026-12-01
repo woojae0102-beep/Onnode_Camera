@@ -1,14 +1,17 @@
 # OnNode Dual Platform Depth PoC
 
-**PHASE 2** — Markerless Depth Acquisition 검증 (Android ARCore + iOS ARKit / LiDAR)
+**PHASE 6.5** — Android markerless W/L/H/CBM 엔진 + 데이터 무결성 보완 (진행 중)
 
 이 프로젝트는 OnNode Logistics OS와 **완전히 분리**된 기술 검증 PoC입니다.  
-경로: `Desktop/OnNode_Dual_Platform_Depth_PoC` (OnNode 저장소 밖)
+GitHub: `woojae0102-beep/Onnode_Camera` · 로컬: `Desktop/OnNode_Dual_Platform_Depth_PoC`
 
 - 기존 OnNode DB / API / UI / ArUco / Design을 수정하지 않습니다.
 - 화물에 마커를 부착하지 않습니다.
 - Depth 획득 ≠ L/W/H 측정 성공으로 취급하지 않습니다.
-- ±5mm / ±1cm / 현장급 정확도를 이번 단계에서 보장하지 않습니다.
+- Android: Depth → Point Cloud → Multi-frame → Segment → Plane/OBB → READY-only 치수 (`phase6.5-integrity-v1`).
+- iOS: Depth 획득 PoC만 존재 (W/L/H 엔진 없음). `bytesPerRow` 이슈는 별도 수정 대상.
+- ±5mm / ±1cm / 현장급 정확도는 **실기기 미검증**.
+- 과거 PHASE 2/5/6 보고서는 기록용으로 보존. 최신: `PHASE_6_5_RELIABILITY_FIX_REPORT.md`.
 
 ## 디렉터리
 

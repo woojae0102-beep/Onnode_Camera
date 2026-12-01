@@ -33,7 +33,15 @@ class DepthOverlayView @JvmOverloads constructor(
             postInvalidate()
             return
         }
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // Reuse bitmap when size unchanged (same heatmap path; avoids per-frame alloc)
+        val existing = bitmap
+        val bmp = if (existing != null && existing.width == width && existing.height == height &&
+            !existing.isRecycled
+        ) {
+            existing
+        } else {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
         bmp.setPixels(argb, 0, width, 0, 0, width, height)
         bitmap = bmp
         postInvalidate()

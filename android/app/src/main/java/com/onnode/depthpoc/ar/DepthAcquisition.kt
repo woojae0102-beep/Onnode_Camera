@@ -5,7 +5,6 @@ import com.google.ar.core.Camera
 import com.google.ar.core.Frame
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
-import kotlin.math.min
 
 /**
  * Acquires ARCore depth images. Always closes Image to avoid frame starvation.
@@ -43,14 +42,15 @@ object DepthAcquisition {
                     pixelFormat = "N/A",
                     rowStride = 0,
                     pixelStride = 0,
-                    timestampNs = frame.timestamp,
+                    timestampNs = 0L,
                     trackingState = tracking.name,
                     validPixelRatio = 0f,
                     processingTimeMs = (System.nanoTime() - t0) / 1e6,
                     cameraPose = pose,
                     depthAvailable = false,
                     errorCode = if (tracking == TrackingState.PAUSED) "TRACKING_LOST" else "TRACKING_LOST",
-                    frameTimestampNs = frame.timestamp
+                    frameTimestampNs = frame.timestamp,
+                    depthTimestampNs = 0L
                 ),
                 vizArgb = null,
                 depthMmSample = null
@@ -64,44 +64,26 @@ object DepthAcquisition {
         try {
             depthImage = frame.acquireDepthImage16Bits()
             val plane = depthImage.planes[0]
-            val buf = plane.buffer.duplicate()
             val width = depthImage.width
             val height = depthImage.height
             val rowStride = plane.rowStride
             val pixelStride = plane.pixelStride
-            // Depth is DEPTH16: 16-bit millimeters
-            val shortView = buf.asShortBuffer()
+            // DEPTH16 mm: native byte order + rowStride/pixelStride aware
+            val parsed = Depth16BufferReader.readDepth16Mm(
+                source = plane.buffer,
+                width = width,
+                height = height,
+                rowStride = rowStride,
+                pixelStride = pixelStride,
+                buildViz = true,
+                sampleLimit = 64,
+                colorizer = { mm -> depthToColor(mm) }
+            )
             val total = width * height
-            var valid = 0
-            val viz = IntArray(total)
-            val grid = ShortArray(total)
-            val sample = ShortArray(min(total, 64))
-
-            // Row-aware read: rowStride is in bytes
-            val rowShorts = rowStride / 2
-            val pixelShorts = pixelStride / 2
-            val heap = ShortArray(rowShorts)
-            var sampleIdx = 0
-
-            for (y in 0 until height) {
-                shortView.position(y * rowShorts)
-                val toRead = min(rowShorts, shortView.remaining())
-                shortView.get(heap, 0, toRead)
-                for (x in 0 until width) {
-                    val mm = heap[x * pixelShorts].toInt() and 0xFFFF
-                    val idx = y * width + x
-                    grid[idx] = mm.toShort()
-                    if (mm > 0) {
-                        valid++
-                        viz[idx] = depthToColor(mm)
-                    } else {
-                        viz[idx] = 0xFF202020.toInt() // invalid
-                    }
-                    if (sampleIdx < sample.size) {
-                        sample[sampleIdx++] = mm.toShort()
-                    }
-                }
-            }
+            val valid = parsed.validCount
+            val viz = parsed.vizArgb
+            val grid = parsed.gridMm
+            val sample = parsed.sample
 
             if (includeDiagnostics) {
                 rawDepthTried = tryAcquireRaw(frame)
@@ -109,6 +91,8 @@ object DepthAcquisition {
             }
 
             val ratio = if (total > 0) valid.toFloat() / total else 0f
+            // Preserve raw depth timestamp (0 if missing) — do not substitute frame.timestamp
+            val depthTs = depthImage.timestamp
             return AcquisitionResult(
                 stats = DepthFrameStats(
                     width = width,
@@ -116,7 +100,7 @@ object DepthAcquisition {
                     pixelFormat = "DEPTH16_MM",
                     rowStride = rowStride,
                     pixelStride = pixelStride,
-                    timestampNs = depthImage.timestamp.takeIf { it != 0L } ?: frame.timestamp,
+                    timestampNs = depthTs,
                     trackingState = tracking.name,
                     validPixelRatio = ratio,
                     processingTimeMs = (System.nanoTime() - t0) / 1e6,
@@ -125,7 +109,8 @@ object DepthAcquisition {
                     errorCode = "NONE",
                     rawDepthTried = rawDepthTried,
                     confidenceTried = confidenceTried,
-                    frameTimestampNs = frame.timestamp
+                    frameTimestampNs = frame.timestamp,
+                    depthTimestampNs = depthTs
                 ),
                 vizArgb = viz,
                 depthMmSample = sample,
@@ -139,14 +124,15 @@ object DepthAcquisition {
                     pixelFormat = "N/A",
                     rowStride = 0,
                     pixelStride = 0,
-                    timestampNs = frame.timestamp,
+                    timestampNs = 0L,
                     trackingState = tracking.name,
                     validPixelRatio = 0f,
                     processingTimeMs = (System.nanoTime() - t0) / 1e6,
                     cameraPose = pose,
                     depthAvailable = false,
                     errorCode = "DEPTH_DATA_UNAVAILABLE",
-                    frameTimestampNs = frame.timestamp
+                    frameTimestampNs = frame.timestamp,
+                    depthTimestampNs = 0L
                 ),
                 vizArgb = null,
                 depthMmSample = null
@@ -159,14 +145,15 @@ object DepthAcquisition {
                     pixelFormat = "N/A",
                     rowStride = 0,
                     pixelStride = 0,
-                    timestampNs = frame.timestamp,
+                    timestampNs = 0L,
                     trackingState = tracking.name,
                     validPixelRatio = 0f,
                     processingTimeMs = (System.nanoTime() - t0) / 1e6,
                     cameraPose = pose,
                     depthAvailable = false,
                     errorCode = "SESSION_ERROR",
-                    frameTimestampNs = frame.timestamp
+                    frameTimestampNs = frame.timestamp,
+                    depthTimestampNs = 0L
                 ),
                 vizArgb = null,
                 depthMmSample = null

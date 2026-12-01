@@ -15,7 +15,7 @@ package com.onnode.depthpoc.measure
  *   X=(u-cx)*d/fx, Y=(cy-v)*d/fy, Z=-d  with d in meters.
  */
 object MeasurementConfig {
-    const val ALGORITHM_VERSION = "phase6.4-reliability-v1"
+    const val ALGORITHM_VERSION = "phase6.5-integrity-v1"
 
     var minDepthMm: Int = 200
     var maxDepthMm: Int = 4000
@@ -55,7 +55,13 @@ object MeasurementConfig {
     /** Minimum orthogonality score between at least one plane pair. */
     var minOrthoScoreForReady: Float = 0.35f
 
-    /** MAD multiplier for robust extent (then min/max on inliers). */
+    /**
+     * Minimum AABB-proxy area (m²) per plane for READY.
+     * Derived from synthetic box faces (~0.30×0.25≈0.075); rejects tiny patches (~<9cm×9cm).
+     */
+    var minPlaneAreaEstimateM2: Float = 0.008f
+
+    /** MAD/IQR multiplier for robust extent (then min/max on inliers). */
     var extentMadScale: Float = 3.5f
 
     var maxDimensionCv: Float = 0.12f
