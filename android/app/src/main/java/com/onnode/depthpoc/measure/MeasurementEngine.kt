@@ -37,6 +37,8 @@ data class MeasurementOutcome(
 )
 
 class MeasurementEngine {
+    /** Guards session + accumulator snapshot/publish against GL ingest vs worker measure. */
+    private val lock = Any()
     private val accumulator = MultiFrameAccumulator()
     private val recentExtents = CopyOnWriteArrayList<FloatArray>()
     private var frameSeq = 0L
@@ -46,6 +48,21 @@ class MeasurementEngine {
     private var lastDepthH = 0
     private var lastExtentSampleAtAccepted: Int = -1
     private val sessionSeq = AtomicLong(1L)
+
+    private data class MeasureSnapshot(
+        val sessionId: Long,
+        val phase: MeasurementSessionPhase,
+        val sessionValid: Boolean,
+        val frames: Int,
+        val acceptedFrames: Int,
+        val merged: List<Point3f>,
+        val depthRatio: Float,
+        val depthW: Int,
+        val depthH: Int,
+        val intrinsics: CameraIntrinsicsMm?,
+        val extentSampleAtAccepted: Int,
+        val extentSamples: List<FloatArray>
+    )
 
     @Volatile
     var sessionId: Long = 0L
@@ -66,7 +83,24 @@ class MeasurementEngine {
         private set
 
     @Volatile
+    var lastTimestampDecision: String = "NONE"
+        private set
+    @Volatile
+    var lastTimestampReason: String? = null
+        private set
+    @Volatile
+    var lastTimestampSkewNs: Long = 0L
+        private set
+    @Volatile
+    var lastIngestPointCount: Int = 0
+        private set
+
+    @Volatile
     var lastStatus: MeasurementStatus = MeasurementStatus.ACCUMULATING
+        private set
+
+    @Volatile
+    var lastLiveOutcome: MeasurementOutcome? = null
         private set
 
     /** Last finalized READY outcome for this session (cleared on new session / invalidate). */
@@ -81,8 +115,7 @@ class MeasurementEngine {
     }
 
     /** Explicit new measurement session — clears all prior cloud / extents / READY. */
-    @Synchronized
-    fun startNewSession(): Long {
+    fun startNewSession(): Long = synchronized(lock) {
         accumulator.clear()
         recentExtents.clear()
         frameSeq = 0L
@@ -92,34 +125,38 @@ class MeasurementEngine {
         lastDepthH = 0
         lastExtentSampleAtAccepted = -1
         lastReadyOutcome = null
+        lastLiveOutcome = null
+        lastTimestampDecision = "NONE"
+        lastTimestampReason = null
+        lastTimestampSkewNs = 0L
+        lastIngestPointCount = 0
         sessionId = sessionSeq.getAndIncrement()
         sessionValid = true
         sessionPhase = MeasurementSessionPhase.COLLECTING
         lastStatus = MeasurementStatus.ACCUMULATING
-        return sessionId
+        sessionId
     }
 
     /** Cancel / complete — drop cloud; leave IDLE until next [startNewSession]. */
-    @Synchronized
-    fun cancelSession() {
+    fun cancelSession() = synchronized(lock) {
         accumulator.clear()
         recentExtents.clear()
         lastExtentSampleAtAccepted = -1
         lastReadyOutcome = null
+        lastLiveOutcome = null
         sessionValid = false
         sessionPhase = MeasurementSessionPhase.IDLE
         lastStatus = MeasurementStatus.SESSION_INVALID
     }
 
-    @Synchronized
-    fun completeSession() {
+    fun completeSession() = synchronized(lock) {
         sessionPhase = MeasurementSessionPhase.COMPLETED
         sessionValid = false
         accumulator.clear()
         recentExtents.clear()
         lastExtentSampleAtAccepted = -1
-        // Keep lastReadyOutcome only if caller already captured it for save; clear to avoid reuse
         lastReadyOutcome = null
+        lastLiveOutcome = null
         lastStatus = MeasurementStatus.SESSION_INVALID
     }
 
@@ -127,8 +164,7 @@ class MeasurementEngine {
      * Tracking lost/paused/stopped: invalidate session and drop cloud so prior points
      * cannot produce a new READY. Next good TRACKING frame auto-starts a new session.
      */
-    @Synchronized
-    fun onTrackingInvalid(trackingState: String) {
+    fun onTrackingInvalid(trackingState: String) = synchronized(lock) {
         if (sessionPhase == MeasurementSessionPhase.IDLE && !sessionValid) {
             lastStatus = MeasurementStatus.TRACKING_LOST
             return
@@ -137,14 +173,18 @@ class MeasurementEngine {
         recentExtents.clear()
         lastExtentSampleAtAccepted = -1
         lastReadyOutcome = null
+        lastLiveOutcome = null
         sessionValid = false
         sessionPhase = MeasurementSessionPhase.TRACKING_INVALID
         lastStatus = MeasurementStatus.TRACKING_LOST
     }
 
-    fun acceptedFrames(): Int = accumulator.frameCount()
+    fun acceptedFrames(): Int = synchronized(lock) { accumulator.frameCount() }
 
-    fun pointCount(): Int = accumulator.mergedPoints().size
+    fun pointCount(): Int = synchronized(lock) { accumulator.mergedPoints().size }
+
+    /** Current session id (for UI stale-result filtering). */
+    fun currentSessionId(): Long = sessionId
 
     /**
      * Test/harness path: inject world points without ARCore Frame.
@@ -155,12 +195,22 @@ class MeasurementEngine {
         validRatio: Float = 0.85f,
         depthWidth: Int = 160,
         depthHeight: Int = 120
-    ) {
+    ) = synchronized(lock) {
         if (!sessionValid || sessionPhase == MeasurementSessionPhase.IDLE ||
             sessionPhase == MeasurementSessionPhase.TRACKING_INVALID ||
             sessionPhase == MeasurementSessionPhase.COMPLETED
         ) {
-            startNewSession()
+            // inline start to avoid nested lock (same monitor reentrant OK on synchronized(lock))
+            accumulator.clear()
+            recentExtents.clear()
+            frameSeq = 0L
+            lastIntrinsics = null
+            lastExtentSampleAtAccepted = -1
+            lastReadyOutcome = null
+            lastLiveOutcome = null
+            sessionId = sessionSeq.getAndIncrement()
+            sessionValid = true
+            sessionPhase = MeasurementSessionPhase.COLLECTING
         }
         lastDepthW = depthWidth
         lastDepthH = depthHeight
@@ -188,38 +238,81 @@ class MeasurementEngine {
             onTrackingInvalid(trackingState)
             return
         }
-        if (!sessionValid || sessionPhase == MeasurementSessionPhase.IDLE ||
-            sessionPhase == MeasurementSessionPhase.TRACKING_INVALID ||
-            sessionPhase == MeasurementSessionPhase.COMPLETED
-        ) {
-            startNewSession()
-        }
-        val skew = TimestampGate.check(frameTimestampNs, depthTimestampNs)
-        if (!skew.ok) {
-            if (skew.status == MeasurementStatus.TIMESTAMP_UNVERIFIABLE) {
-                timestampUnverifiableCount++
-                lastStatus = MeasurementStatus.TIMESTAMP_UNVERIFIABLE
-            } else {
-                timestampMismatchCount++
-                lastStatus = MeasurementStatus.DEPTH_TIMESTAMP_MISMATCH
+        // Heavy filter/unproject outside lock; only session mutations under lock.
+        // Provenance contract (PHASE 7-A.2): [frame] MUST be the same Session.update() Frame
+        // whose acquireDepthImage16Bits() produced [depthMmRowMajor]. Production path
+        // (ArCoreSessionManager → DepthAcquisition.acquire(frame) → handleFrame → ingest)
+        // structurally satisfies this; TimestampGate cannot verify Frame identity itself.
+        val skew = TimestampGate.check(
+            frameTimestampNs = frameTimestampNs,
+            depthTimestampNs = depthTimestampNs,
+            acquiredFromSameFrame = true
+        )
+        if (depthWidth <= 0 || depthHeight <= 0 || depthMmRowMajor.isEmpty()) {
+            synchronized(lock) {
+                lastTimestampDecision = skew.decision.name
+                lastTimestampReason = skew.reason
+                lastTimestampSkewNs = skew.skewNs
+                lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
             }
             return
         }
-        if (depthWidth <= 0 || depthHeight <= 0 || depthMmRowMajor.isEmpty()) {
-            lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
+        if (!skew.ok) {
+            synchronized(lock) {
+                lastTimestampDecision = skew.decision.name
+                lastTimestampReason = skew.reason
+                lastTimestampSkewNs = skew.skewNs
+                if (skew.status == MeasurementStatus.TIMESTAMP_UNVERIFIABLE) {
+                    timestampUnverifiableCount++
+                    lastStatus = MeasurementStatus.TIMESTAMP_UNVERIFIABLE
+                } else {
+                    timestampMismatchCount++
+                    lastStatus = MeasurementStatus.DEPTH_TIMESTAMP_MISMATCH
+                }
+            }
             return
         }
+        val filtered: DepthGrid
+        val generated: Triple<List<Point3f>, CameraIntrinsicsMm, MeasurementStatus?>?
         try {
-            val filtered = DepthFilter.filterGrid(depthWidth, depthHeight, depthMmRowMajor)
+            filtered = DepthFilter.filterGrid(depthWidth, depthHeight, depthMmRowMajor)
+            if (filtered.validCount < 30) {
+                synchronized(lock) {
+                    lastTimestampDecision = skew.decision.name
+                    lastTimestampReason = skew.reason
+                    lastTimestampSkewNs = skew.skewNs
+                    lastDepthRatio = filtered.validRatio
+                    lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
+                }
+                return
+            }
+            // Pose/intrinsics from the same Frame that produced depthMmRowMajor (caller contract).
+            generated = DepthPointCloudGenerator.generateWorldFromFrame(frame, filtered, 0L)
+        } catch (_: Exception) {
+            synchronized(lock) { lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH }
+            return
+        }
+        synchronized(lock) {
+            lastTimestampDecision = skew.decision.name
+            lastTimestampReason = skew.reason
+            lastTimestampSkewNs = skew.skewNs
+            if (!sessionValid || sessionPhase == MeasurementSessionPhase.IDLE ||
+                sessionPhase == MeasurementSessionPhase.TRACKING_INVALID ||
+                sessionPhase == MeasurementSessionPhase.COMPLETED
+            ) {
+                accumulator.clear()
+                recentExtents.clear()
+                frameSeq = 0L
+                lastExtentSampleAtAccepted = -1
+                lastReadyOutcome = null
+                lastLiveOutcome = null
+                sessionId = sessionSeq.getAndIncrement()
+                sessionValid = true
+                sessionPhase = MeasurementSessionPhase.COLLECTING
+            }
             lastDepthRatio = filtered.validRatio
             lastDepthW = depthWidth
             lastDepthH = depthHeight
-            if (filtered.validCount < 30) {
-                lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
-                return
-            }
-            val id = ++frameSeq
-            val generated = DepthPointCloudGenerator.generateWorldFromFrame(frame, filtered, id)
             if (generated == null) {
                 lastStatus = MeasurementStatus.COORDINATE_MAPPING_FAILED
                 return
@@ -234,8 +327,11 @@ class MeasurementEngine {
                 lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
                 return
             }
+            val id = ++frameSeq
+            val tagged = world.map { it.copy(frameId = id) }
             val beforeResets = accumulator.contaminationResets
-            accumulator.addFrame(id, world, filtered.validRatio)
+            accumulator.addFrame(id, tagged, filtered.validRatio)
+            lastIngestPointCount = tagged.size
             if (accumulator.contaminationResets > beforeResets) {
                 lastStatus = MeasurementStatus.SESSION_CONTAMINATED
                 recentExtents.clear()
@@ -243,17 +339,36 @@ class MeasurementEngine {
             }
             sessionPhase = MeasurementSessionPhase.COLLECTING
             lastStatus = MeasurementStatus.ACCUMULATING
-        } catch (_: Exception) {
-            lastStatus = MeasurementStatus.INSUFFICIENT_DEPTH
         }
     }
 
     fun measure(): MeasurementOutcome {
         val t0 = System.nanoTime()
-        val sid = sessionId
-        val phase = sessionPhase
+        val snap = synchronized(lock) {
+            if (!sessionValid || sessionPhase == MeasurementSessionPhase.TRACKING_INVALID ||
+                sessionPhase == MeasurementSessionPhase.IDLE ||
+                sessionPhase == MeasurementSessionPhase.COMPLETED
+            ) {
+                null
+            } else {
+                MeasureSnapshot(
+                    sessionId = sessionId,
+                    phase = sessionPhase,
+                    sessionValid = sessionValid,
+                    frames = accumulator.frameCount(),
+                    acceptedFrames = accumulator.acceptedFrames,
+                    merged = accumulator.mergedPoints(),
+                    depthRatio = accumulator.averageValidRatio().takeIf { it > 0f } ?: lastDepthRatio,
+                    depthW = lastDepthW,
+                    depthH = lastDepthH,
+                    intrinsics = lastIntrinsics,
+                    extentSampleAtAccepted = lastExtentSampleAtAccepted,
+                    extentSamples = recentExtents.map { it.copyOf() }
+                )
+            }
+        }
 
-        fun outcome(
+        fun publish(
             status: MeasurementStatus,
             err: String,
             reason: String?,
@@ -266,96 +381,142 @@ class MeasurementEngine {
             boxDetected: Boolean = false,
             assumed: Boolean = false,
             coverageNote: String? = null,
-            frames: Int = accumulator.frameCount(),
-            mergedSize: Int = 0,
-            depthRatio: Float = lastDepthRatio
+            frames: Int,
+            mergedSize: Int,
+            depthRatio: Float,
+            sid: Long,
+            updateExtents: Boolean = false,
+            extentSample: FloatArray? = null,
+            extentAtAccepted: Int = -1
         ): MeasurementOutcome {
-            val ready = status == MeasurementStatus.MEASUREMENT_READY
-            lastStatus = status
-            when {
-                ready -> sessionPhase = MeasurementSessionPhase.READY
-                status == MeasurementStatus.TRACKING_LOST ||
-                    status == MeasurementStatus.SESSION_INVALID -> { /* keep phase */ }
-                status == MeasurementStatus.INSUFFICIENT_VIEW_COVERAGE ||
-                    status == MeasurementStatus.ACCUMULATING ->
-                    sessionPhase = MeasurementSessionPhase.COLLECTING
-                sessionPhase == MeasurementSessionPhase.COLLECTING ||
-                    sessionPhase == MeasurementSessionPhase.READY ->
-                    sessionPhase = MeasurementSessionPhase.FAILED
+            synchronized(lock) {
+                val sessionChanged = sid != sessionId
+                val readyRequested = status == MeasurementStatus.MEASUREMENT_READY
+                // Stale worker: session replaced, or READY after invalidate — never keep dims
+                if (sessionChanged || (readyRequested && !sessionValid)) {
+                    val stale = MeasurementOutcome(
+                        status = MeasurementStatus.SESSION_INVALID,
+                        dimensions = null,
+                        candidateDimensions = null,
+                        confidence = null,
+                        frameCount = frames,
+                        validFrameCount = 0,
+                        pointCloudCount = mergedSize,
+                        boxPointCount = boxPts,
+                        planeCount = planes.size,
+                        boxDetected = false,
+                        intrinsics = lastIntrinsics,
+                        depthValidRatio = depthRatio,
+                        dimensionVariance = null,
+                        planeSummaries = emptyList(),
+                        alignmentStatus = "STALE_SESSION",
+                        processingTimeMs = (System.nanoTime() - t0) / 1e6,
+                        errorCode = "UNKNOWN",
+                        failureReason = if (sessionChanged) {
+                            "Stale measure discarded (session changed during compute)"
+                        } else {
+                            "READY discarded (session invalidated during compute)"
+                        },
+                        assumedCuboid = false,
+                        timestampMismatchCount = timestampMismatchCount,
+                        timestampUnverifiableCount = timestampUnverifiableCount,
+                        surfaceCoverageNote = coverageNote,
+                        sessionId = sid,
+                        sessionPhase = sessionPhase
+                    )
+                    // Do not overwrite live/ready for a different current session
+                    return stale
+                }
+                lastStatus = status
+                when {
+                    readyRequested -> sessionPhase = MeasurementSessionPhase.READY
+                    status == MeasurementStatus.TRACKING_LOST ||
+                        status == MeasurementStatus.SESSION_INVALID -> { }
+                    status == MeasurementStatus.INSUFFICIENT_VIEW_COVERAGE ||
+                        status == MeasurementStatus.ACCUMULATING ->
+                        sessionPhase = MeasurementSessionPhase.COLLECTING
+                    sessionPhase == MeasurementSessionPhase.COLLECTING ||
+                        sessionPhase == MeasurementSessionPhase.READY ->
+                        sessionPhase = MeasurementSessionPhase.FAILED
+                }
+                if (updateExtents && extentSample != null && extentAtAccepted != lastExtentSampleAtAccepted) {
+                    recentExtents.add(extentSample)
+                    while (recentExtents.size > 8) recentExtents.removeAt(0)
+                    lastExtentSampleAtAccepted = extentAtAccepted
+                }
+                val o = MeasurementOutcome(
+                    status = status,
+                    dimensions = if (readyRequested) finalDims else null,
+                    candidateDimensions = if (readyRequested) null else candidate,
+                    confidence = conf,
+                    frameCount = frames,
+                    validFrameCount = accumulator.acceptedFrames,
+                    pointCloudCount = mergedSize,
+                    boxPointCount = boxPts,
+                    planeCount = planes.size,
+                    boxDetected = boxDetected,
+                    intrinsics = lastIntrinsics,
+                    depthValidRatio = depthRatio,
+                    dimensionVariance = variance,
+                    planeSummaries = planes.map { planeToMap(it) },
+                    alignmentStatus = if (frames > 1) "ACCUMULATED_WORLD" else "SINGLE_OR_EMPTY",
+                    processingTimeMs = (System.nanoTime() - t0) / 1e6,
+                    errorCode = err,
+                    failureReason = reason,
+                    assumedCuboid = assumed,
+                    timestampMismatchCount = timestampMismatchCount,
+                    timestampUnverifiableCount = timestampUnverifiableCount,
+                    surfaceCoverageNote = coverageNote,
+                    sessionId = sid,
+                    sessionPhase = sessionPhase
+                )
+                if (readyRequested) lastReadyOutcome = o
+                lastLiveOutcome = o
+                return o
             }
-            val o = MeasurementOutcome(
-                status = status,
-                dimensions = if (ready) finalDims else null,
-                candidateDimensions = if (ready) null else candidate,
-                confidence = conf,
-                frameCount = frames,
-                validFrameCount = accumulator.acceptedFrames,
-                pointCloudCount = mergedSize,
-                boxPointCount = boxPts,
-                planeCount = planes.size,
-                boxDetected = boxDetected,
-                intrinsics = lastIntrinsics,
-                depthValidRatio = depthRatio,
-                dimensionVariance = variance,
-                planeSummaries = planes.map { planeToMap(it) },
-                alignmentStatus = if (frames > 1) "ACCUMULATED_WORLD" else "SINGLE_OR_EMPTY",
-                processingTimeMs = (System.nanoTime() - t0) / 1e6,
-                errorCode = err,
-                failureReason = reason,
-                assumedCuboid = assumed,
-                timestampMismatchCount = timestampMismatchCount,
-                timestampUnverifiableCount = timestampUnverifiableCount,
-                surfaceCoverageNote = coverageNote,
-                sessionId = sid,
-                sessionPhase = sessionPhase
-            )
-            if (ready) lastReadyOutcome = o else if (!ready) {
-                // Do not keep stale READY across failed measure of same session after invalidate
-            }
-            return o
         }
 
-        if (!sessionValid || phase == MeasurementSessionPhase.TRACKING_INVALID ||
-            phase == MeasurementSessionPhase.IDLE || phase == MeasurementSessionPhase.COMPLETED
-        ) {
-            return outcome(
+        if (snap == null) {
+            val invalidSid = synchronized(lock) { sessionId }
+            return publish(
                 MeasurementStatus.SESSION_INVALID, "UNKNOWN",
                 "Session invalid/idle — prior cloud cleared; start new session",
-                frames = 0, mergedSize = 0
+                frames = 0, mergedSize = 0, depthRatio = 0f, sid = invalidSid
             )
         }
 
-        val frames = accumulator.frameCount()
-        val merged = accumulator.mergedPoints()
-        val depthRatio = accumulator.averageValidRatio().takeIf { it > 0f } ?: lastDepthRatio
+        val frames = snap.frames
+        val merged = snap.merged
+        val depthRatio = snap.depthRatio
+        val sid = snap.sessionId
 
         if (frames < MeasurementConfig.minFramesForMeasurement) {
-            return outcome(
+            return publish(
                 MeasurementStatus.INSUFFICIENT_VIEW_COVERAGE, "INSUFFICIENT_VIEW_COVERAGE",
                 "Need ≥${MeasurementConfig.minFramesForMeasurement} accumulated frames",
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
         if (merged.size < MeasurementConfig.minPointsForSegmentation) {
-            return outcome(
+            return publish(
                 MeasurementStatus.INSUFFICIENT_BOX_POINTS, "INSUFFICIENT_BOX_POINTS",
                 "Merged cloud too small",
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
 
-        val seg = BoxTargetSegmenter.segment(merged, lastDepthW, lastDepthH)
+        val seg = BoxTargetSegmenter.segment(merged, snap.depthW, snap.depthH)
         if (seg.status == MeasurementStatus.TARGET_AMBIGUOUS) {
-            return outcome(
+            return publish(
                 MeasurementStatus.TARGET_AMBIGUOUS, "UNKNOWN",
                 "Multiple box-sized clusters", boxPts = 0, boxDetected = false,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
         if (seg.boxPoints.isEmpty()) {
-            return outcome(
+            return publish(
                 seg.status, seg.status.name, "Segmentation failed", boxPts = 0,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
 
@@ -377,7 +538,7 @@ class MeasurementEngine {
         }
 
         if (!planeOk) {
-            return outcome(
+            return publish(
                 MeasurementStatus.INSUFFICIENT_SURFACE_COVERAGE, "UNKNOWN",
                 "Need ≥${MeasurementConfig.minPlanesForReady} planes, ortho≥${MeasurementConfig.minOrthoScoreForReady}, " +
                     "area≥${MeasurementConfig.minPlaneAreaEstimateM2} (got ${planesResult.planes.size}, ortho=$ortho, areaOk=$areaOk)",
@@ -385,56 +546,60 @@ class MeasurementEngine {
                 seg.boxPoints.size,
                 boxDetected = true,
                 coverageNote = "observed_planes=${planesResult.planes.size}; areaOk=$areaOk",
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
 
         // Plane+ortho+area is necessary but not full cuboid proof
         val shapeValidated = planeOk
         val obb = BoxGeometryEstimator.estimateObb(seg.boxPoints, shapeValidated = shapeValidated)
-            ?: return outcome(
+            ?: return publish(
                 MeasurementStatus.PLANE_DETECTION_FAILED, "PLANE_DETECTION_FAILED",
                 "OBB failed", planesResult.planes, seg.boxPoints.size, boxDetected = true,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
 
         val dims = BoxDimensionCalculator.fromObb(obb)
         if (!dims.heightAxisResolved) {
-            return outcome(
+            return publish(
                 MeasurementStatus.HEIGHT_AXIS_UNRESOLVED, "UNKNOWN",
                 dims.orientationNote, planesResult.planes, seg.boxPoints.size,
                 candidate = null, boxDetected = true, assumed = false,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
         if (dims.widthMm <= 0f || dims.lengthMm <= 0f || dims.heightMm <= 0f || dims.cbm <= 0.0) {
-            return outcome(
+            return publish(
                 MeasurementStatus.PLANE_DETECTION_FAILED, "UNKNOWN",
                 "Non-positive dimension", planesResult.planes, seg.boxPoints.size,
                 boxDetected = true, assumed = false,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid
             )
         }
 
-        // Only sample extents when newly accepted frames arrived (Save must not inflate CV samples)
-        val accepted = accumulator.acceptedFrames
-        if (accepted != lastExtentSampleAtAccepted) {
-            recentExtents.add(floatArrayOf(dims.widthMm, dims.lengthMm, dims.heightMm))
-            while (recentExtents.size > 8) recentExtents.removeAt(0)
-            lastExtentSampleAtAccepted = accepted
+        // Sample extents only when newly accepted frames arrived (via publish under lock).
+        val accepted = snap.acceptedFrames
+        val extentSample = floatArrayOf(dims.widthMm, dims.lengthMm, dims.heightMm)
+        val shouldUpdateExtents = accepted != snap.extentSampleAtAccepted
+        val extentsForCv = if (shouldUpdateExtents) {
+            snap.extentSamples + listOf(extentSample)
+        } else {
+            snap.extentSamples
         }
-        val variance = dimensionCoefficientOfVariation(recentExtents)
-        if (variance != null && variance > MeasurementConfig.maxDimensionCv && recentExtents.size >= 3) {
+        val variance = dimensionCoefficientOfVariation(extentsForCv)
+        if (variance != null && variance > MeasurementConfig.maxDimensionCv && extentsForCv.size >= 3) {
             val confU = MeasurementConfidenceEvaluator.evaluate(
                 depthRatio, merged.size, seg.quality, planesResult.planes.size, ortho,
                 frames, variance, true, coverageScore
             )
-            return outcome(
+            return publish(
                 MeasurementStatus.UNSTABLE_DIMENSIONS, "UNKNOWN",
                 "Dimension CV=$variance", planesResult.planes, seg.boxPoints.size,
                 confU, candidate = dims, variance = variance, boxDetected = true,
                 assumed = false,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid,
+                updateExtents = shouldUpdateExtents, extentSample = extentSample,
+                extentAtAccepted = accepted
             )
         }
 
@@ -443,30 +608,34 @@ class MeasurementEngine {
             frames, variance ?: 0f, true, coverageScore
         )
         if (conf.score < MeasurementConfig.minConfidenceForReady) {
-            return outcome(
+            return publish(
                 MeasurementStatus.LOW_CONFIDENCE, "UNKNOWN",
                 "confidence ${conf.score} < ${MeasurementConfig.minConfidenceForReady}",
                 planesResult.planes, seg.boxPoints.size, conf, candidate = dims,
                 variance = variance, boxDetected = true, assumed = false,
-                frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+                frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid,
+                updateExtents = shouldUpdateExtents, extentSample = extentSample,
+                extentAtAccepted = accepted
             )
         }
 
-        return outcome(
+        return publish(
             MeasurementStatus.MEASUREMENT_READY, "NONE", null,
             planesResult.planes, seg.boxPoints.size, conf,
             finalDims = dims, candidate = dims, variance = variance,
             boxDetected = true, assumed = shapeValidated,
             coverageNote = "planes=${planesResult.planes.size}, ortho=$ortho, coverage=$coverageScore",
-            frames = frames, mergedSize = merged.size, depthRatio = depthRatio
+            frames = frames, mergedSize = merged.size, depthRatio = depthRatio, sid = sid,
+            updateExtents = shouldUpdateExtents, extentSample = extentSample,
+            extentAtAccepted = accepted
         )
     }
 
     /**
      * Save gate: only persist final dims when outcome is READY for the **current** valid session.
      */
-    fun canPersistFinalDimensions(outcome: MeasurementOutcome): Boolean {
-        return outcome.status == MeasurementStatus.MEASUREMENT_READY &&
+    fun canPersistFinalDimensions(outcome: MeasurementOutcome): Boolean = synchronized(lock) {
+        outcome.status == MeasurementStatus.MEASUREMENT_READY &&
             outcome.dimensions != null &&
             sessionValid &&
             outcome.sessionId == sessionId &&

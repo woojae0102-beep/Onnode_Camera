@@ -12,6 +12,10 @@ import com.google.ar.core.exceptions.NotYetAvailableException
  * Depth units: millimeter (uint16) per ARCore Depth API docs for
  * Frame.acquireDepthImage16Bits(). Invalid / unknown depth often appears as 0.
  *
+ * Provenance: [acquire] uses a single [Frame] for tracking/pose snapshot, Depth16,
+ * and frame/depth timestamps. Callers must pass that same Frame into measurement
+ * unprojection (see MeasurementEngine.ingest + DepthPointCloudGenerator).
+ *
  * Depth acquisition success ≠ cargo L/W/H measurement.
  */
 object DepthAcquisition {

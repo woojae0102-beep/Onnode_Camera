@@ -15,7 +15,7 @@ package com.onnode.depthpoc.measure
  *   X=(u-cx)*d/fx, Y=(cy-v)*d/fy, Z=-d  with d in meters.
  */
 object MeasurementConfig {
-    const val ALGORITHM_VERSION = "phase6.5-integrity-v1"
+    const val ALGORITHM_VERSION = "phase7b-user-app-v1"
 
     var minDepthMm: Int = 200
     var maxDepthMm: Int = 4000

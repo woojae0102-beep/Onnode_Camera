@@ -4,17 +4,28 @@
     <string name="permission_camera_rationale">ARCore Depth 획득을 위해 카메라 권한이 필요합니다.</string>
     <string name="status_idle">대기</string>
     <string name="save_result">결과 저장</string>
+    <string name="reset_measure">다시 측정</string>
+    <string name="debug_show">디버그 정보 보기</string>
+    <string name="debug_hide">디버그 정보 숨기기</string>
     <string name="depth_legend_near">Near</string>
     <string name="depth_legend_far">Far</string>
     <string name="phase2_disclaimer">PHASE 2: Depth 획득 검증만 수행. L/W/H(가로·세로·높이)는 계산하지 않습니다.</string>
+    <string name="phase7_disclaimer">PHASE 7-A: Depth + Dimension Engine 연결. READY일 때만 W/L/H·CBM 표시 (품질점수≠실측 보장).</string>
+    <string name="phase7b_disclaimer">PHASE 7-B: 박스 치수 측정. READY일 때만 W/L/H(cm)·CBM 표시. 품질점수≠실측 보장.</string>
+    <string name="user_guide_wait">카메라를 준비하고 있습니다</string>
+    <string name="user_progress_wait">누적 프레임 — · 최근 포인트 —</string>
+    <string name="user_dims_pending">치수: 측정이 완료되면 여기에 표시됩니다</string>
     <string name="label_arcore_wait">ARCore 지원: 확인 중…</string>
     <string name="label_tracking_wait">Tracking 상태: 대기</string>
     <string name="label_depth_wait">Depth 데이터: 대기 (아직 성공 아님)</string>
     <string name="label_stats_wait">획득 횟수: 성공 0 / 실패 0</string>
+    <string name="label_corner_wait">RGB Corner: 대기</string>
     <string name="overlay_waiting">Depth Heatmap: 대기</string>
     <string name="overlay_available">Depth Heatmap: 표시 중 (실제 획득)</string>
     <string name="overlay_unavailable">Depth Heatmap: 없음 — 성공 아님</string>
     <string name="overlay_legend">가까움=파랑  멈=빨강  무효=어두운색</string>
     <string name="toast_saved_ok_depth">저장 완료 (Depth 획득됨): %1$s</string>
     <string name="toast_saved_no_depth">저장 완료 (Depth 미획득 — 성공 아님): %1$s</string>
+    <string name="toast_save_blocked">저장할 수 없습니다. 측정이 완료된 후에만 저장됩니다.</string>
+    <string name="toast_reset_done">측정을 초기화했습니다. 새 박스를 비춰주세요.</string>
 </resources>

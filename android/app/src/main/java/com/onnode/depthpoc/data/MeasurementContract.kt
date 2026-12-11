@@ -63,7 +63,9 @@ data class MeasurementResult(
     val multi_frame_alignment_status: String? = null,
     val dimension_variance: Float? = null,
     val arcore_available: Boolean? = null,
-    val assumed_cuboid: Boolean? = null
+    val assumed_cuboid: Boolean? = null,
+    /** PHASE 8-B optional RGB-D fusion diagnostics (null when Depth-only). */
+    val rgbd_fusion_metadata: Map<String, Any?>? = null
 )
 
 data class CameraPoseDto(

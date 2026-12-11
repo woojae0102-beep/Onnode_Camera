@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path
+        name="phase8d_exports"
+        path="phase8d-exports/" />
+    <external-files-path
+        name="phase8d_root"
+        path="." />
+    <cache-path
+        name="phase8d_cache_exports"
+        path="phase8d-exports/" />
+</paths>

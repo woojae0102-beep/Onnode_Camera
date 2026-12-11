@@ -9,6 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -20,14 +25,37 @@ import kotlin.random.Random
 class MeasurementReliabilityTest {
 
     @Test
-    fun timestampGate_rejectsSkewBeyondConfig() {
+    fun timestampGate_rejectsSkewBeyondConfig_whenNotSameFrame() {
         val prev = MeasurementConfig.maxDepthPoseSkewNs
         MeasurementConfig.maxDepthPoseSkewNs = 50_000_000L
         try {
-            assertTrue(TimestampGate.check(1_000_000_000L, 1_010_000_000L).ok)
-            val bad = TimestampGate.check(1_000_000_000L, 1_100_000_000L)
+            assertTrue(
+                TimestampGate.check(
+                    1_000_000_000L, 1_010_000_000L, acquiredFromSameFrame = true
+                ).ok
+            )
+            val bad = TimestampGate.check(
+                1_000_000_000L, 1_100_000_000L, acquiredFromSameFrame = false
+            )
             assertFalse(bad.ok)
             assertEquals(MeasurementStatus.DEPTH_TIMESTAMP_MISMATCH, bad.status)
+            assertEquals(TimestampGate.Decision.REJECT_CROSS_FRAME, bad.decision)
+        } finally {
+            MeasurementConfig.maxDepthPoseSkewNs = prev
+        }
+    }
+
+    @Test
+    fun timestampGate_sameFrameAligned_acceptsLargeSkewWithDecision() {
+        val prev = MeasurementConfig.maxDepthPoseSkewNs
+        MeasurementConfig.maxDepthPoseSkewNs = 50_000_000L
+        try {
+            val r = TimestampGate.check(
+                1_000_000_000L, 1_200_000_000L, acquiredFromSameFrame = true
+            )
+            assertTrue(r.ok)
+            assertEquals(TimestampGate.Decision.ACCEPT_SAME_FRAME_ALIGNED, r.decision)
+            assertNull(r.status)
         } finally {
             MeasurementConfig.maxDepthPoseSkewNs = prev
         }
@@ -41,6 +69,63 @@ class MeasurementReliabilityTest {
         assertFalse(TimestampGate.check(0L, 0L).ok)
         assertFalse(TimestampGate.check(-1L, 1L).ok)
         assertFalse(TimestampGate.check(1L, -5L).ok)
+    }
+
+    @Test
+    fun timestampGate_sameFrame_normalSkew_accept() {
+        val prev = MeasurementConfig.maxDepthPoseSkewNs
+        MeasurementConfig.maxDepthPoseSkewNs = 50_000_000L
+        try {
+            val r = TimestampGate.check(1_000_000_000L, 1_020_000_000L, acquiredFromSameFrame = true)
+            assertTrue(r.ok)
+            assertEquals(TimestampGate.Decision.ACCEPT, r.decision)
+        } finally {
+            MeasurementConfig.maxDepthPoseSkewNs = prev
+        }
+    }
+
+    @Test
+    fun timestampGate_differentFrame_withinSkew_rejectsCrossFrame() {
+        // PHASE 7-A.2: skew proximity must NOT authorize cross-Frame Depth+Pose
+        val prev = MeasurementConfig.maxDepthPoseSkewNs
+        MeasurementConfig.maxDepthPoseSkewNs = 50_000_000L
+        try {
+            val r = TimestampGate.check(
+                1_000_000_000L, 1_040_000_000L, acquiredFromSameFrame = false
+            )
+            assertFalse(r.ok)
+            assertEquals(TimestampGate.Decision.REJECT_CROSS_FRAME, r.decision)
+            assertEquals(MeasurementStatus.DEPTH_TIMESTAMP_MISMATCH, r.status)
+        } finally {
+            MeasurementConfig.maxDepthPoseSkewNs = prev
+        }
+    }
+
+    @Test
+    fun timestampGate_defaultWithoutSameFrameAssertion_rejects() {
+        // Fail-closed default: callers must explicitly assert same-Frame provenance
+        val r = TimestampGate.check(1_000_000_000L, 1_010_000_000L)
+        assertFalse(r.ok)
+        assertEquals(TimestampGate.Decision.REJECT_CROSS_FRAME, r.decision)
+    }
+
+    @Test
+    fun timestampGate_unitMismatch_msVsNs_treatedAsHugeSkew() {
+        // Frame in ns, depth wrongly in ms → skew ≫ 50ms gate
+        val prev = MeasurementConfig.maxDepthPoseSkewNs
+        MeasurementConfig.maxDepthPoseSkewNs = 50_000_000L
+        try {
+            val frameNs = 1_700_000_000_000_000_000L // ~epoch-scale ns
+            val depthWrongMs = 1_700_000_000_000L // ms-scale mistaken as ns
+            val same = TimestampGate.check(frameNs, depthWrongMs, acquiredFromSameFrame = true)
+            assertTrue(same.ok)
+            assertEquals(TimestampGate.Decision.ACCEPT_SAME_FRAME_ALIGNED, same.decision)
+            val diff = TimestampGate.check(frameNs, depthWrongMs, acquiredFromSameFrame = false)
+            assertFalse(diff.ok)
+            assertEquals(TimestampGate.Decision.REJECT_CROSS_FRAME, diff.decision)
+        } finally {
+            MeasurementConfig.maxDepthPoseSkewNs = prev
+        }
     }
 
     @Test
@@ -378,5 +463,214 @@ class MeasurementReliabilityTest {
         val e = BoxGeometryEstimator.robustExtent(proj)
         assertTrue("extent=$e", e < 2f)
         assertTrue(e > 0.5f)
+    }
+
+    @Test
+    fun concurrency_ingestAndMeasure_noCrash_andConsistentSession() {
+        val prevMin = MeasurementConfig.minFramesForMeasurement
+        val prevConf = MeasurementConfig.minConfidenceForReady
+        MeasurementConfig.minFramesForMeasurement = 3
+        MeasurementConfig.minConfidenceForReady = 0.05f
+        val engine = MeasurementEngine()
+        val pts = MeasurementMathTest.synthesizeBoxPoints(
+            0.4f, 0.3f, 0.25f, 0f, 0f, Random(21), assignUv = true
+        )
+        val pool = Executors.newFixedThreadPool(2)
+        val errors = AtomicInteger(0)
+        val done = CountDownLatch(2)
+        try {
+            pool.execute {
+                try {
+                    repeat(40) {
+                        engine.ingestWorldForTest(pts)
+                        Thread.yield()
+                    }
+                } catch (_: Exception) {
+                    errors.incrementAndGet()
+                } finally {
+                    done.countDown()
+                }
+            }
+            pool.execute {
+                try {
+                    repeat(40) {
+                        val out = engine.measure()
+                        if (out.status == MeasurementStatus.MEASUREMENT_READY) {
+                            assertNotNull(out.dimensions)
+                            assertEquals(out.sessionId, engine.currentSessionId())
+                        } else {
+                            assertNull(out.dimensions)
+                        }
+                        Thread.yield()
+                    }
+                } catch (_: Exception) {
+                    errors.incrementAndGet()
+                } finally {
+                    done.countDown()
+                }
+            }
+            assertTrue(done.await(20, TimeUnit.SECONDS))
+            assertEquals(0, errors.get())
+        } finally {
+            pool.shutdownNow()
+            MeasurementConfig.minFramesForMeasurement = prevMin
+            MeasurementConfig.minConfidenceForReady = prevConf
+        }
+    }
+
+    @Test
+    fun concurrency_resetDuringMeasure_discardsStaleReady() {
+        val prevMin = MeasurementConfig.minFramesForMeasurement
+        val prevConf = MeasurementConfig.minConfidenceForReady
+        MeasurementConfig.minFramesForMeasurement = 3
+        MeasurementConfig.minConfidenceForReady = 0.05f
+        val engine = MeasurementEngine()
+        val pts = MeasurementMathTest.synthesizeBoxPoints(
+            0.4f, 0.3f, 0.25f, 0f, 0f, Random(22), assignUv = true
+        )
+        repeat(6) { engine.ingestWorldForTest(pts) }
+        val sidBefore = engine.sessionId
+        val pool = Executors.newSingleThreadExecutor()
+        val result = AtomicReference<MeasurementOutcome?>(null)
+        val started = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        try {
+            pool.execute {
+                started.countDown()
+                result.set(engine.measure())
+                finished.countDown()
+            }
+            assertTrue(started.await(2, TimeUnit.SECONDS))
+            // Reset while measure may still be computing
+            Thread.sleep(5)
+            engine.startNewSession()
+            assertTrue(finished.await(10, TimeUnit.SECONDS))
+            val out = result.get()
+            assertNotNull(out)
+            // Either completed for old session as STALE, or published before reset
+            if (out!!.alignmentStatus == "STALE_SESSION" || out.sessionId != engine.sessionId) {
+                assertNull(out.dimensions)
+                assertFalse(engine.canPersistFinalDimensions(out))
+            } else if (out.status == MeasurementStatus.MEASUREMENT_READY) {
+                // Completed before reset — must match the session that existed at publish
+                assertEquals(sidBefore, out.sessionId)
+                // After reset, cannot persist old READY against new session
+                assertFalse(engine.canPersistFinalDimensions(out))
+            }
+            assertNull(engine.lastReadyOutcome)
+            assertTrue(engine.sessionId != sidBefore)
+        } finally {
+            pool.shutdownNow()
+            MeasurementConfig.minFramesForMeasurement = prevMin
+            MeasurementConfig.minConfidenceForReady = prevConf
+        }
+    }
+
+    @Test
+    fun concurrency_trackingLostDuringMeasure_blocksPersist() {
+        val prevMin = MeasurementConfig.minFramesForMeasurement
+        val prevConf = MeasurementConfig.minConfidenceForReady
+        MeasurementConfig.minFramesForMeasurement = 3
+        MeasurementConfig.minConfidenceForReady = 0.05f
+        val engine = MeasurementEngine()
+        val pts = MeasurementMathTest.synthesizeBoxPoints(
+            0.4f, 0.3f, 0.25f, 0f, 0f, Random(23), assignUv = true
+        )
+        repeat(6) { engine.ingestWorldForTest(pts) }
+        val pool = Executors.newSingleThreadExecutor()
+        val result = AtomicReference<MeasurementOutcome?>(null)
+        val finished = CountDownLatch(1)
+        try {
+            pool.execute {
+                result.set(engine.measure())
+                finished.countDown()
+            }
+            Thread.sleep(5)
+            engine.onTrackingInvalid("PAUSED")
+            assertTrue(finished.await(10, TimeUnit.SECONDS))
+            val out = result.get()!!
+            assertFalse(engine.canPersistFinalDimensions(out))
+            assertFalse(engine.sessionValid)
+            // READY after invalidate must be discarded without dims
+            if (out.alignmentStatus == "STALE_SESSION" ||
+                out.status == MeasurementStatus.SESSION_INVALID
+            ) {
+                assertNull(out.dimensions)
+            }
+            assertNull(engine.lastReadyOutcome)
+        } finally {
+            pool.shutdownNow()
+            MeasurementConfig.minFramesForMeasurement = prevMin
+            MeasurementConfig.minConfidenceForReady = prevConf
+        }
+    }
+
+    @Test
+    fun concurrency_latePreviousSessionResult_notPersistable() {
+        val prevMin = MeasurementConfig.minFramesForMeasurement
+        val prevConf = MeasurementConfig.minConfidenceForReady
+        MeasurementConfig.minFramesForMeasurement = 3
+        MeasurementConfig.minConfidenceForReady = 0.05f
+        try {
+            val engine = MeasurementEngine()
+            val pts = MeasurementMathTest.synthesizeBoxPoints(
+                0.4f, 0.3f, 0.25f, 0f, 0f, Random(24), assignUv = true
+            )
+            repeat(5) { engine.ingestWorldForTest(pts) }
+            val first = engine.measure()
+            val firstSid = first.sessionId
+            engine.startNewSession()
+            assertTrue(engine.sessionId != firstSid)
+            assertFalse(engine.canPersistFinalDimensions(first))
+            if (first.status == MeasurementStatus.MEASUREMENT_READY) {
+                assertNotNull(first.dimensions)
+            }
+            // New empty session must not show prior READY as persistable
+            assertNull(engine.lastReadyOutcome)
+        } finally {
+            MeasurementConfig.minFramesForMeasurement = prevMin
+            MeasurementConfig.minConfidenceForReady = prevConf
+        }
+    }
+
+    @Test
+    fun concurrency_saveAndWorkerMeasure_sessionConsistent() {
+        val prevMin = MeasurementConfig.minFramesForMeasurement
+        val prevConf = MeasurementConfig.minConfidenceForReady
+        MeasurementConfig.minFramesForMeasurement = 3
+        MeasurementConfig.minConfidenceForReady = 0.05f
+        val engine = MeasurementEngine()
+        val pts = MeasurementMathTest.synthesizeBoxPoints(
+            0.4f, 0.3f, 0.25f, 0f, 0f, Random(25), assignUv = true
+        )
+        repeat(6) { engine.ingestWorldForTest(pts) }
+        val pool = Executors.newFixedThreadPool(2)
+        val a = AtomicReference<MeasurementOutcome?>(null)
+        val b = AtomicReference<MeasurementOutcome?>(null)
+        val done = CountDownLatch(2)
+        try {
+            pool.execute {
+                a.set(engine.measure())
+                done.countDown()
+            }
+            pool.execute {
+                b.set(engine.measure())
+                done.countDown()
+            }
+            assertTrue(done.await(15, TimeUnit.SECONDS))
+            for (out in listOf(a.get()!!, b.get()!!)) {
+                if (out.status == MeasurementStatus.MEASUREMENT_READY) {
+                    assertTrue(engine.canPersistFinalDimensions(out) || out.sessionId == engine.sessionId)
+                    assertEquals(engine.sessionId, out.sessionId)
+                    assertNotNull(out.dimensions)
+                } else {
+                    assertNull(out.dimensions)
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+            MeasurementConfig.minFramesForMeasurement = prevMin
+            MeasurementConfig.minConfidenceForReady = prevConf
+        }
     }
 }

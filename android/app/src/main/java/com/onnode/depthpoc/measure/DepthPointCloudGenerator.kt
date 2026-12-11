@@ -137,6 +137,11 @@ object DepthPointCloudGenerator {
         return true
     }
 
+    /**
+     * Unprojects [grid] with pose/intrinsics from [frame].
+     * Caller must ensure [grid] was produced via acquireDepthImage16Bits on **this** [frame]
+     * (same Session.update() instance) — this method does not re-verify Frame identity.
+     */
     fun generateWorldFromFrame(
         frame: Frame,
         grid: DepthGrid,

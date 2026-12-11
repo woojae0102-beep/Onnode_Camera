@@ -6,6 +6,7 @@ import com.google.gson.GsonBuilder
 import com.onnode.depthpoc.ar.CapabilityFlag
 import com.onnode.depthpoc.ar.CapabilityReport
 import com.onnode.depthpoc.ar.DepthFrameStats
+import com.onnode.depthpoc.fusion.RgbdFusionResult
 import com.onnode.depthpoc.measure.MeasurementOutcome
 import java.io.File
 import java.text.SimpleDateFormat
@@ -26,7 +27,8 @@ class MeasurementResultWriter(private val context: Context) {
         depthModeEnabled: Boolean,
         scenario: String = "CAPABILITY_PROBE",
         notes: String? = null,
-        measurement: MeasurementOutcome? = null
+        measurement: MeasurementOutcome? = null,
+        rgbdFusion: RgbdFusionResult? = null
     ): MeasurementResult {
         val pose = stats?.cameraPose?.let {
             CameraPoseDto(
@@ -144,7 +146,8 @@ class MeasurementResultWriter(private val context: Context) {
             multi_frame_alignment_status = measurement?.alignmentStatus,
             dimension_variance = measurement?.dimensionVariance,
             arcore_available = arcoreAvailable,
-            assumed_cuboid = measurement?.assumedCuboid
+            assumed_cuboid = measurement?.assumedCuboid,
+            rgbd_fusion_metadata = rgbdFusion?.toMetadataMap()
         )
     }
 

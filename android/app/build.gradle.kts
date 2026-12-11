@@ -11,9 +11,18 @@ android {
         applicationId = "com.onnode.depthpoc"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.2.0-phase6"
+        versionCode = 13
+        versionName = "0.9.8-phase8d1.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
     }
 
     testOptions {
@@ -58,7 +67,12 @@ dependencies {
     // ARCore — Depth API via Frame.acquireDepthImage16Bits()
     implementation("com.google.ar:core:1.47.0")
 
+    // OpenCV Android SDK (Apache 2.0) — PHASE 8-A RGB box corner detection
+    implementation("org.opencv:opencv:4.10.0")
+
     implementation("com.google.code.gson:gson:2.11.0")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

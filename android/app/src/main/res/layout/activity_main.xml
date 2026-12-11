@@ -19,7 +19,18 @@
         android:id="@+id/depthOverlay"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:alpha="0.65"
+        android:alpha="0.28"
+        app:layout_constraintTop_toTopOf="@id/glSurface"
+        app:layout_constraintBottom_toBottomOf="@id/glSurface"
+        app:layout_constraintStart_toStartOf="@id/glSurface"
+        app:layout_constraintEnd_toEndOf="@id/glSurface" />
+
+    <com.onnode.depthpoc.ui.CornerDebugOverlayView
+        android:id="@+id/cornerDebugOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clickable="false"
+        android:focusable="false"
         app:layout_constraintTop_toTopOf="@id/glSurface"
         app:layout_constraintBottom_toBottomOf="@id/glSurface"
         app:layout_constraintStart_toStartOf="@id/glSurface"
@@ -40,53 +51,121 @@
             android:id="@+id/txtDisclaimer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/phase2_disclaimer"
+            android:text="@string/phase7b_disclaimer"
             android:textColor="@color/poc_warn"
             android:textSize="11sp"
             android:paddingBottom="6dp" />
 
         <TextView
-            android:id="@+id/txtCapability"
+            android:id="@+id/txtUserGuide"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/poc_text"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:minLines="2"
-            android:text="@string/label_arcore_wait" />
+            android:textSize="14sp"
+            android:text="@string/user_guide_wait" />
 
         <TextView
-            android:id="@+id/txtTracking"
+            android:id="@+id/txtProgress"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="@color/poc_text"
             android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text="@string/label_tracking_wait" />
+            android:text="@string/user_progress_wait" />
 
         <TextView
-            android:id="@+id/txtDepth"
+            android:id="@+id/txtDims"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/poc_text"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text="@string/label_depth_wait" />
+            android:textColor="@color/poc_accent"
+            android:textSize="15sp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="@string/user_dims_pending" />
 
-        <TextView
-            android:id="@+id/txtStats"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/poc_text"
-            android:textSize="12sp"
-            android:fontFamily="monospace"
-            android:text="@string/label_stats_wait" />
+            android:orientation="horizontal"
+            android:layout_marginTop="8dp">
+
+            <Button
+                android:id="@+id/btnReset"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginEnd="4dp"
+                android:text="@string/reset_measure" />
+
+            <Button
+                android:id="@+id/btnSave"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="4dp"
+                android:text="@string/save_result"
+                android:enabled="false" />
+        </LinearLayout>
 
         <Button
-            android:id="@+id/btnSave"
+            android:id="@+id/btnToggleDebug"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/save_result" />
+            android:layout_marginTop="4dp"
+            android:text="@string/debug_show" />
+
+        <LinearLayout
+            android:id="@+id/debugPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            android:paddingTop="6dp">
+
+            <TextView
+                android:id="@+id/txtCapability"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/poc_text"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:minLines="2"
+                android:text="@string/label_arcore_wait" />
+
+            <TextView
+                android:id="@+id/txtTracking"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/poc_text"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:text="@string/label_tracking_wait" />
+
+            <TextView
+                android:id="@+id/txtDepth"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/poc_text"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:text="@string/label_depth_wait" />
+
+            <TextView
+                android:id="@+id/txtStats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/poc_text"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:text="@string/label_stats_wait" />
+
+            <TextView
+                android:id="@+id/txtCornerDebug"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/poc_text"
+                android:textSize="12sp"
+                android:fontFamily="monospace"
+                android:text="@string/label_corner_wait" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

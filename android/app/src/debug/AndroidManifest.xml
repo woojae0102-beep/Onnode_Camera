@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- PHASE 8-D.1 Standalone Debug-only Launcher Activity (NEVER included in Release APK; does NOT alter MainActivity) -->
+        <activity
+            android:name="com.onnode.depthpoc.devicevalidation.DeviceValidationDebugActivity"
+            android:exported="true"
+            android:label="OnNode Device Validation"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Debug-only FileProvider for Android Sharesheet ZIP sharing (not present in Release APK) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.debugvalidation.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/debug_validation_file_paths" />
+        </provider>
+    </application>
+</manifest>
